@@ -38,7 +38,7 @@ It's in a closed beta on TestFlight. The code is private for now, and I can walk
 
 ## Labs
 
-I built nineteen smaller projects. Most of them center on around one way an LLM system fails; a few are about the infrastructure underneath, such as feature stores, streaming, warehouses, registries and consensus. Each has tests, CI and a README that says what the experiments show and what they don't. Most run on fixed scenarios and synthetic data with no required third-party packages, so anyone can rerun them, and their numbers describe how the mechanism behaves rather than model quality.
+I built nineteen smaller projects. Most of them center on one way an LLM system fails; a few are about the infrastructure underneath, such as feature stores, streaming, warehouses, registries and consensus. Each has tests, CI and a README that says what the experiments show and what they don't. Most run on fixed scenarios and synthetic data with no required third-party packages, so anyone can rerun them, and their numbers describe how the mechanism behaves rather than model quality.
 
 | Layer | Project | What it does |
 | --- | --- | --- |
