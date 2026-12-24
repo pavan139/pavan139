@@ -69,7 +69,7 @@ def machine(name, rig, still, *loop, **kw):
 
 
 def hero(name, size, **kw):
-    return Picture(name, 'hero', size, 2 * size[0], 1 / 60, [(1 / 60, 10 + 1 / 60, 1)], turns='only=drum', fade=0, **kw)
+    return Picture(name, 'hero', size, 2 * size[0], 1 / 60, [(1 / 60, 10 + 1 / 60, 1)], turns='only=drum&solids', fade=0, **kw)
 
 
 def key(name, text, width, more=''):
@@ -141,35 +141,43 @@ def draw(job) -> None:
 def turning(times: list[float], frame, shape, still: str) -> str:
     """The still with one part that moves, as an SVG for Safari, which draws the see-through parts of a moving AVIF black.
 
-    The part is cut out of the frames along its outline (`shape` gives its opacity). Its pictures hang in one strip under
-    a small window, and the strip jumps from one to the next. If anything about that should fail, the still is there.
+    The part is cut out of the frames along its outline (`shape` gives its opacity). Its pictures hang in two strips under
+    a small window: sharp ones for where it stands, and ones of half the size for where it moves. Each strip jumps from one
+    picture to the next. Where the part looks as in the still, nothing covers it. If anything fails, the still is there.
     """
     solid = [np.asarray(shape(t).getchannel('A')) for t in times]
     seen = np.max(solid, 0)
     (top, bottom), (left, right) = [(i[0], i[-1] + 1) for i in (np.flatnonzero(seen.any(1)), np.flatnonzero(seen.any(0)))]
+    h, w = [(n + 1) // 2 * 2 for n in (bottom - top, right - left)]
     def cut(i):
-        a = np.array(frame(times[i]).crop((left, top, right, bottom)))
-        a[..., 3] = solid[i][top:bottom, left:right]
-        return a
-    first = cut(0).astype(int)
-    cells, jumps = [np.zeros_like(first, np.uint8)], [(0, 0)]       # where the part looks as in the still, nothing covers it
-    for i in range(1, len(times)):
-        if (solid[i] == solid[i - 1]).all(): continue               # it stands
-        a = cut(i)
-        same = np.abs(a - first)[..., :3].mean() < 1.5
-        if not same: cells.append(a)
-        jumps.append((i, 0 if same else len(cells) - 1))
-    h, w = first.shape[:2]
-    gap = 4                                                         # so that no neighbor shows at the edge of the window
-    strip = np.concatenate([np.pad(c, ((0, gap), (0, 0), (0, 0))) for c in cells])
-    data = io.BytesIO(); Image.fromarray(strip, 'RGBA').save(data, 'WEBP', quality=82, method=6, alpha_quality=90)
-    step, all_w, all_h = times[1] - times[0], seen.shape[1], seen.shape[0]
-    keys = ''.join(f'{100 * i / len(times):.3f}%{{transform:translateY({-n * (h + gap)}px)}}' for i, n in jumps)
+        a = np.zeros((h, w, 4), np.uint8)
+        a[:bottom - top, :right - left] = np.asarray(frame(times[i]).crop((left, top, right, bottom)))
+        a[:bottom - top, :right - left, 3] = solid[i][top:bottom, left:right]
+        return Image.fromarray(a, 'RGBA')
+    first = np.asarray(cut(0), int)
+    turns = [0] + [i for i in range(1, len(times)) if (solid[i] != solid[i - 1]).any()] + [len(times)]
+    strips = {'stands': (1, []), 'moves': (2, [])}                  # how much smaller, and its pictures
+    jumps = {name: [(0, 0)] for name in strips}                     # from which frame on it shows which picture (0 is none)
+    for i, end in zip(turns[1:], turns[2:]):
+        picture = cut(i)
+        now = None if np.abs(np.asarray(picture, int) - first)[..., :3].mean() < 1.5 else 'stands' if end - i > 3 else 'moves'
+        for name, (small, pictures) in strips.items():
+            if name == now: pictures.append(picture.convert('RGBa').resize((w // small, h // small), Image.BOX).convert('RGBA'))
+            jumps[name].append((i, len(pictures) if name == now else 0))
     href = lambda b: 'data:image/webp;base64,' + base64.b64encode(b).decode()
+    step, all_h, all_w, gap = times[1] - times[0], *seen.shape, 4   # the gap keeps a neighbor from showing at the edge of the window
+    style = images = ''
+    for name, (small, pictures) in strips.items():
+        strip = Image.new('RGBA', (w // small, (h // small + gap) * (len(pictures) + 1)))
+        for n, picture in enumerate(pictures, 1): strip.paste(picture, (0, n * (h // small + gap)))
+        data = io.BytesIO(); strip.save(data, 'WEBP', quality=84, method=6, alpha_quality=90)
+        keys = ''.join(f'{100 * i / len(times):.3f}%{{transform:translateY({-n * (h + gap * small)}px)}}' for i, n in jumps[name])
+        style += f'@keyframes {name}{{{keys}}}.{name}{{animation:{name} {step * len(times):.3f}s step-end infinite}}'
+        images += f'<image class="{name}" width="{w}" height="{strip.height * small}" href="{href(data.getvalue())}"/>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {all_w} {all_h}" width="{all_w}" height="{all_h}">'
-            f'<style>@keyframes t{{{keys}}}.t{{animation:t {step * len(times):.3f}s step-end infinite}}@media(prefers-reduced-motion:reduce){{.t{{animation:none}}}}</style>'
+            f'<style>{style}@media(prefers-reduced-motion:reduce){{image{{animation:none!important}}}}</style>'
             f'<image width="{all_w}" height="{all_h}" href="{href(Path(still).read_bytes())}"/>'
-            f'<svg x="{left}" y="{top}" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><image class="t" width="{w}" height="{len(strip)}" href="{href(data.getvalue())}"/></svg></svg>')
+            f'<svg x="{left}" y="{top}" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{images}</svg></svg>')
 
 
 def rests(frames: list[np.ndarray]) -> tuple[list[Image.Image], list[int]]:
