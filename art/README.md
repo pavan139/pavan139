@@ -32,5 +32,5 @@ Each picture is a `<picture>` with a dark and a light version.
 
 - Chrome, Edge and Firefox get a moving AVIF with a transparent background.
 - Safari draws the transparent parts of a moving AVIF black. It is also the only browser that accepts `image/heic`, so a source of that type gives it a file it draws well: a still, or for the name an SVG in which only the drum turns.
-- In a narrow window only the name moves. Visitors who ask for less motion get stills everywhere.
+- Phones and visitors who ask for less motion get stills everywhere. In a narrow window on a computer only the name moves.
 - When a visitor has fixed a theme, GitHub rewrites every media query that says `(prefers-color-scheme: dark)`. Written without the space, the query is left alone, so it can stand beside a width. The price is that these pictures follow the system's theme and not the visitor's choice. So every picture has a soft edge in the color of its own page: it cannot be seen there, and on the other page it outlines the letters.

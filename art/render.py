@@ -68,16 +68,13 @@ def machine(name, rig, still, *loop, **kw):
     return Picture(name, f'page-machine&of={rig}', (406, 456), 778, still, list(loop), **kw)
 
 
-def hero(name, size, **kw):
-    return Picture(name, 'hero', size, 2 * size[0], 1 / 60, [(1 / 60, 10 + 1 / 60, 1)], turns='only=drum&solids', fade=0, **kw)
-
-
 def key(name, text, width, more=''):
     return Picture(name, f'page-key&text={text}{more}', (width, 62), 2 * width, 1, accent='button')
 
 
 PICTURES = [
-    hero('hero', (846, 300)), hero('hero-narrow', (308, 410)),
+    Picture('hero', 'hero', (846, 300), 1692, 1 / 60, [(1 / 60, 10 + 1 / 60, 1)], turns='only=drum&solids', fade=0),
+    Picture('hero-narrow', 'hero', (308, 410), 616, 1 / 60, fade=0),     # for phones, which get stills
     key('key-email', 'Email', 108, '&red=1'),
     key('key-linkedin', 'LinkedIn', 128),
     key('key-site', 'pavanmogili.com', 190),
