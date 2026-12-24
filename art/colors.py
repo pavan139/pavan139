@@ -7,12 +7,13 @@ grays that is just as light, the red becomes GitHub's green (or stays red, in Gi
 from functools import cache
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 GRAYS = {   # GitHub's neutral scale in each theme, https://primer.style/foundations/color
     'dark': '#010409 #0d1117 #151b23 #212830 #262c36 #2a313c #2f3742 #3d444d #656c76 #9198a1 #b7bdc8 #d1d7e0 #f0f6fc #ffffff',
     'light': '#010409 #1f2328 #25292e #393f46 #454c54 #59636e #818b98 #c8d1da #d1d9e0 #dae0e7 #e6eaef #eff2f5 #f6f8fa #ffffff',
 }
+PAGE = {'dark': (13, 17, 23), 'light': (255, 255, 255)}
 BUTTON = {'dark': '#238636', 'light': '#1f883d'}    # its main button
 GREEN = {'dark': '#2ea043', 'light': '#2da44e'}     # its contribution graph
 RED = {'dark': '#da3633', 'light': '#cf222e'}
@@ -64,3 +65,16 @@ def github(im: Image.Image, theme: str, accent: str = 'green') -> Image.Image:
         d = np.array([i >> 2 & 1, i >> 1 & 1, i & 1])
         out += t[tuple((low + d).T)] * np.prod(np.where(d, part, 1 - part), 1, keepdims=True)
     return Image.fromarray(np.concatenate([(out * 255 + .5).astype(np.uint8).reshape(a.shape[:2] + (3,)), a[..., 3:]], -1), 'RGBA')
+
+
+def edged(im: Image.Image, theme: str, px: int = 3) -> Image.Image:
+    """The picture with a soft edge in the color of its page, which cannot be seen there.
+
+    In a narrow window GitHub can show the picture for the other theme (see README.md). Then the edge keeps white letters
+    legible on a white page, and dark ones on a dark page.
+    """
+    solid = im.getchannel('A').point(lambda v: 255 * (v >= 200))        # the steel without its shadow
+    wide = solid.filter(ImageFilter.MaxFilter(2 * px + 1)).filter(ImageFilter.GaussianBlur(.6 * px))
+    under = Image.new('RGBA', im.size, PAGE[theme])
+    under.putalpha(wide)
+    return Image.alpha_composite(under, im)

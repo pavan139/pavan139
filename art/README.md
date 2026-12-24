@@ -8,7 +8,7 @@ The machines come from [pavanmogili.com](https://pavanmogili.com), where they ru
 | `frames.mjs` | Runs one machine in Chrome and saves the moments that are asked for |
 | `colors.py` | Moves steel, red and brass to GitHub's own grays, green and yellow, for each theme |
 | `rigs/` | The few machines made for this page: the name, the labs with their titles, and the keys |
-| `site.patch` | The small change to the site's engine that leaves out the page behind a machine |
+| `site.patch` | Leaves out the page behind a machine, and writes the two amounts on the plates of the PlanDesk machine |
 
 ## Drawing them again
 
@@ -31,6 +31,6 @@ These commands run in this folder. `CHROME` names the browser if it is not at `/
 Each picture is a `<picture>` with a dark and a light version.
 
 - Chrome, Edge and Firefox get a moving AVIF with a transparent background.
-- Safari draws the transparent parts of a moving AVIF black. It is also the only browser that accepts `image/heic`, so a source of that type gives it a file it draws well.
-- Narrow windows and visitors who ask for less motion get stills.
-- When a visitor has fixed a theme, GitHub rewrites every media query that says `(prefers-color-scheme: dark)`. Written without the space, the query is left alone, so it can stand beside a width.
+- Safari draws the transparent parts of a moving AVIF black. It is also the only browser that accepts `image/heic`, so a source of that type gives it a file it draws well: a still, or for the name an SVG in which only the drum turns.
+- In a narrow window only the name moves. Visitors who ask for less motion get stills everywhere.
+- When a visitor has fixed a theme, GitHub rewrites every media query that says `(prefers-color-scheme: dark)`. Written without the space, the query is left alone, so it can stand beside a width. The price is that these pictures follow the system's theme and not the visitor's choice. So every picture has a soft edge in the color of its own page: it cannot be seen there, and on the other page it outlines the letters.

@@ -103,3 +103,34 @@
      console.log(`t=${t} calls=${info.calls} triangles=${info.triangles} labels=${info.labels.toFixed(2)} (${Date.now() - t0} ms)`);
    }
    await browser.close();
+--- a/src/wall/rigs/plandesk.ts
++++ b/src/wall/rigs/plandesk.ts
+@@ -443,7 +443,7 @@
+   const outZ = 6 + drumH * 0.71 + 1.5;
+   const outs = [0, 1].map((i) =>
+     small
+-      ? { x: 47, y: outTop - 18 - i * 29, w: 236, d: 1, label: ['PlanDesk', 'Closed book'][i]!, lx: -half + 7, ly: outTop - 22 - i * 29 }
++      ? { x: 47, y: outTop - 18 - i * 29, w: 236, d: 1, label: ['PlanDesk', 'Model alone'][i]!, lx: -half + 7, ly: outTop - 22 - i * 29 }
+       : { x: (i ? 1 : -1) * 170, y: outTop - 43, w: 292, d: i ? 1 : -1, label: ['PlanDesk, with the publications', 'Closed book, without them'][i]!, lx: i ? 24 : -316, ly: outTop - 20 },
+   );
+   for (const o of outs) {
+--- a/src/page/plandesk-replay.json
++++ b/src/page/plandesk-replay.json
+@@ -6,7 +6,7 @@
+     "responses": [
+       {
+         "system": "PlanDesk",
+-        "outcome": "Correct and supported",
++        "outcome": "$8,000, quote found",
+         "answer": "For 2025, the IRA contribution limit for someone age 55 is $8,000. The excerpt says: “For 2025, the IRA contribution limit remains $7,000 ($8,000 for individuals age 50 or older).” It also says: “you can contribute to a traditional IRA up to: • $7,000, or • $8,000 if you were age 50 or older by the end of 2025.”",
+         "citations": [
+           {
+@@ -23,7 +23,7 @@
+       },
+       {
+         "system": "Closed book",
+-        "outcome": "Incorrect answer",
++        "outcome": "$7,000, wrong",
+         "answer": "For 2025, the IRA contribution limit is $7,000 total if you are age 55. The catch-up contribution for IRAs starts at age 50, so being 55 does not increase the limit further. If you are eligible and have enough earned income, you can contribute up to the lesser of $7,000 or your earned income for the year. Note that Roth IRA eligibility may also be limited by income.",
+         "citations": []
+       }

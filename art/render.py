@@ -9,13 +9,13 @@ and, if it has a loop, a moving picture (.avif) in pictures/. See README.md for 
 """
 import argparse, base64, hashlib, io, json, os, shutil, subprocess, tempfile, time
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from colors import github
+from colors import edged, github
 
 HERE = Path(__file__).resolve().parent
 THEMES = {'dark': 'night=1&wall=0d1117', 'light': 'night=0&wall=ffffff'}
@@ -35,7 +35,8 @@ class Picture:
     fps: int = 20
     quality: int = 50
     accent: str = 'green'                   # what the red of the machine becomes: see colors.py
-    steps: int = 0                          # also an SVG that steps through this many pictures a second, for Safari
+    turns: str = ''                         # the one part that also moves in Safari, as an option of the machine that draws it alone
+    fade: int | None = None                 # px at the border in which shadows run out (the 45th part of the width if not set)
 
     def clock(self) -> list[float]:
         """The moments of the loop, one for each frame. Where the pace changes, it changes smoothly."""
@@ -59,7 +60,6 @@ def tile(name, still, *loop, **kw):
     return Picture(name, f'page-tile&of={name}', (412, 308), 422, still, list(loop), **kw)
 
 
-
 def agent(name, still, *loop, **kw):
     return Picture(name, f'page-tile&of={name}&size=21&up=13', (412, 298), 564, still, list(loop), **kw)
 
@@ -69,7 +69,7 @@ def machine(name, rig, still, *loop, **kw):
 
 
 def hero(name, size, **kw):
-    return Picture(name, 'hero', size, 2 * size[0], 1 / 60, [(1 / 60, 10 + 1 / 60, 1)], **kw)
+    return Picture(name, 'hero', size, 2 * size[0], 1 / 60, [(1 / 60, 10 + 1 / 60, 1)], turns='only=drum', fade=0, **kw)
 
 
 def key(name, text, width, more=''):
@@ -77,7 +77,7 @@ def key(name, text, width, more=''):
 
 
 PICTURES = [
-    hero('hero', (846, 300), steps=8), hero('hero-narrow', (308, 410), steps=8),
+    hero('hero', (846, 300)), hero('hero-narrow', (308, 410)),
     key('key-email', 'Email', 108, '&red=1'),
     key('key-linkedin', 'LinkedIn', 128),
     key('key-site', 'pavanmogili.com', 190),
@@ -108,17 +108,23 @@ PICTURES = [
 
 def fade(a: np.ndarray, px: int) -> np.ndarray:
     """A shadow that reaches the edge of the picture runs out softly instead of being cut."""
+    if not px: return a
     h, w = a.shape[:2]
     ramp = lambda n: np.minimum(1, np.minimum(np.arange(n) + .5, n - np.arange(n) - .5) / px)
     return a * (ramp(h)[:, None] * ramp(w)[None])[..., None]
 
 
-def shrink(path: Path, width: int) -> Image.Image:
+def shrink(path: Path, width: int, px: int | None) -> Image.Image:
     """A frame at its final size. Colors are multiplied by their opacity meanwhile, so that no edge bleeds."""
     im = Image.open(path).convert('RGBa')
     im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
-    a = fade(np.asarray(im, np.float32), max(4, width // 45))
+    a = fade(np.asarray(im, np.float32), max(4, width // 45) if px is None else px)
     return Image.fromarray((a + .5).astype(np.uint8), 'RGBa').convert('RGBA')
+
+
+def store(p: Picture, theme: str, frames: str) -> Path:
+    """The folder of a picture's frames. Another machine, window or size gets another one."""
+    return Path(frames) / f'{p.name}-{theme}-{hashlib.sha1(json.dumps([p.rig, p.size, p.width, OVER]).encode()).hexdigest()[:8]}'
 
 
 def draw(job) -> None:
@@ -129,56 +135,73 @@ def draw(job) -> None:
         env = {**os.environ, 'SITE': args.site, 'BENCH': args.bench, 'CHROME': args.chrome}
         subprocess.run(['nice', '-n', str(args.nice), 'node', str(HERE / 'frames.mjs'), d, f'rig={p.rig}&w={w}&h={h}&{THEMES[theme]}&q=high', '--dpr', str(OVER * p.width / w), '--times', ','.join(map(str, times))], check=True, env=env)
         for i, t in enumerate(times):
-            shrink(Path(d) / f'{i:04d}.png', p.width).save(folder / f'{t:.4f}.png', compress_level=1)
+            shrink(Path(d) / f'{i:04d}.png', p.width, p.fade).save(folder / f'{t:.4f}.png', compress_level=1)
 
 
-def stepping(frames: list[Image.Image], ticks: list[int], tick: float, quality: int) -> str:
-    """An SVG that shows the frames one after the other, each for so many ticks. Safari draws the see-through parts of a
-    moving AVIF black and stutters on moving WebP, but it runs the styles inside an SVG and keeps still WebP clear."""
-    w, h = frames[0].size
-    total = sum(ticks)
-    show = lambda n: f'@keyframes s{n}{{0%{{visibility:visible}}{100 * n / total:.4f}%{{visibility:hidden}}}}'
-    css = f'image{{visibility:hidden;animation:{total * tick:.3f}s step-end infinite}}' + ''.join(map(show, sorted(set(ticks))))
-    out, at = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}"><style>{css}</style>'], 0
-    for im, n in zip(frames, ticks):
-        data = io.BytesIO(); im.save(data, 'WEBP', quality=quality, method=6, alpha_quality=80)
-        out.append(f'<image style="animation-name:s{n};animation-delay:{(at - total) * tick:.3f}s" width="{w}" height="{h}" href="data:image/webp;base64,{base64.b64encode(data.getvalue()).decode()}"/>')
-        at += n
-    return ''.join(out) + '</svg>'
+def turning(times: list[float], frame, shape, still: str) -> str:
+    """The still with one part that moves, as an SVG for Safari, which draws the see-through parts of a moving AVIF black.
+
+    The part is cut out of the frames along its outline (`shape` gives its opacity). Its pictures hang in one strip under
+    a small window, and the strip jumps from one to the next. If anything about that should fail, the still is there.
+    """
+    solid = [np.asarray(shape(t).getchannel('A')) for t in times]
+    seen = np.max(solid, 0)
+    (top, bottom), (left, right) = [(i[0], i[-1] + 1) for i in (np.flatnonzero(seen.any(1)), np.flatnonzero(seen.any(0)))]
+    def cut(i):
+        a = np.array(frame(times[i]).crop((left, top, right, bottom)))
+        a[..., 3] = solid[i][top:bottom, left:right]
+        return a
+    first = cut(0).astype(int)
+    cells, jumps = [np.zeros_like(first, np.uint8)], [(0, 0)]       # where the part looks as in the still, nothing covers it
+    for i in range(1, len(times)):
+        if (solid[i] == solid[i - 1]).all(): continue               # it stands
+        a = cut(i)
+        same = np.abs(a - first)[..., :3].mean() < 1.5
+        if not same: cells.append(a)
+        jumps.append((i, 0 if same else len(cells) - 1))
+    h, w = first.shape[:2]
+    gap = 4                                                         # so that no neighbor shows at the edge of the window
+    strip = np.concatenate([np.pad(c, ((0, gap), (0, 0), (0, 0))) for c in cells])
+    data = io.BytesIO(); Image.fromarray(strip, 'RGBA').save(data, 'WEBP', quality=82, method=6, alpha_quality=90)
+    step, all_w, all_h = times[1] - times[0], seen.shape[1], seen.shape[0]
+    keys = ''.join(f'{100 * i / len(times):.3f}%{{transform:translateY({-n * (h + gap)}px)}}' for i, n in jumps)
+    href = lambda b: 'data:image/webp;base64,' + base64.b64encode(b).decode()
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {all_w} {all_h}" width="{all_w}" height="{all_h}">'
+            f'<style>@keyframes t{{{keys}}}.t{{animation:t {step * len(times):.3f}s step-end infinite}}@media(prefers-reduced-motion:reduce){{.t{{animation:none}}}}</style>'
+            f'<image width="{all_w}" height="{all_h}" href="{href(Path(still).read_bytes())}"/>'
+            f'<svg x="{left}" y="{top}" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><image class="t" width="{w}" height="{len(strip)}" href="{href(data.getvalue())}"/></svg></svg>')
 
 
 def rests(frames: list[np.ndarray]) -> tuple[list[Image.Image], list[int]]:
     """The frames that differ from the one before, and for how many frames each one stands."""
-    pages, long = [], []
+    pages, long, last = [], [], None
     for f in frames:
-        if pages and np.abs(f - pages[-1]).max() < 5: long[-1] += 1
-        else: pages.append(f); long.append(1)
-    return [Image.fromarray((f + .5).astype(np.uint8), 'RGBa').convert('RGBA') for f in pages], long
+        if pages and (np.maximum(f, last) - np.minimum(f, last)).max() < 5: long[-1] += 1; continue
+        pages.append(Image.fromarray(f, 'RGBa').convert('RGBA')); long.append(1); last = f
+    return pages, long
 
 
 def encode(job) -> str:
-    p, theme, folder, args = job
+    p, theme, folder, alone, args = job
     t0, out = time.time(), Path(args.out)
-    frame = lambda t: github(Image.open(folder / f'{t:.4f}.png'), theme, p.accent)
+    frame = lambda t: edged(github(Image.open(folder / f'{t:.4f}.png'), theme, p.accent), theme)
     name = out / f'{p.name}-{theme}'
     frame(p.still).save(f'{name}.webp', quality=88, method=6, alpha_quality=95)
     note = f'{p.name:24s} {theme:5s} still {os.path.getsize(f"{name}.webp") / 1024:4.0f} KB'
     times = [] if args.stills else p.clock()
     if not times: return note
-    frames = [np.asarray(frame(t).convert('RGBa'), np.float32) for t in times]
+    frames = [np.asarray(frame(t).convert('RGBa')) for t in times]
     n = round(p.melt * p.fps)
     for i in range(n):                          # the end melts into the start
         k = (i + 1) / (n + 1)
-        frames[i - n] = frames[i - n] * (1 - k) + frames[0] * k
+        frames[i - n] = (frames[i - n] * (1 - k) + frames[0] * k + .5).astype(np.uint8)
     k = int(np.argmin(np.abs(np.array(times) - p.still)))       # it starts with the moment of the still
     frames = frames[k:] + frames[:k]
     pages, long = rests(frames)
     pages[0].save(f'{name}.avif', save_all=True, append_images=pages[1:], duration=[round(1000 * n / p.fps) for n in long], quality=p.quality, speed=args.speed, codec='aom', subsampling='4:4:4', max_threads=1)
-    if p.steps:
-        every = round(p.fps / p.steps)
-        some, ticks = rests(frames[::every])
-        Path(f'{name}.svg').write_text(stepping(some, ticks, every / p.fps, 80))
-        note += f'  stepping {os.path.getsize(f"{name}.svg") / 1024:5.0f} KB, {len(some)} pictures'
+    if p.turns:
+        Path(f'{name}.svg').write_text(turning(times, frame, lambda t: Image.open(alone / f'{t:.4f}.png'), f'{name}.webp'))
+        note += f'  Safari {os.path.getsize(f"{name}.svg") / 1024:5.0f} KB'
     return note + f'  moving {os.path.getsize(f"{name}.avif") / 1024:5.0f} KB, {len(frames) / p.fps:4.1f} s, {len(pages)} of {len(frames)} frames  ({time.time() - t0:.0f} s)'
 
 
@@ -192,19 +215,24 @@ if __name__ == '__main__':
     a.add_argument('--site', default=os.environ.get('SITE', str(HERE / 'site'))); a.add_argument('--bench', default='http://127.0.0.1:5199/bench/'); a.add_argument('--chrome', default=os.environ.get('CHROME', '/usr/bin/google-chrome'))
     args = a.parse_args()
     Path(args.out).mkdir(parents=True, exist_ok=True)
-    todo, ready = [], []
+    todo, ready, planned = [], [], set()
     for p in PICTURES:
         if args.names and p.name not in args.names: continue
+        moments = [] if args.stills else p.clock()
+        # (the part that moves in Safari has the same outline in both themes)
+        alone = replace(p, name=f'{p.name}-part', rig=f'{p.rig}&{p.turns}') if p.turns and moments else None
         for theme in args.themes.split(','):
-            key = hashlib.sha1(json.dumps([p.rig, p.size, p.width, OVER]).encode()).hexdigest()[:8]
-            folder = Path(args.frames) / f'{p.name}-{theme}-{key}'
-            if args.again: shutil.rmtree(folder, ignore_errors=True)
-            folder.mkdir(parents=True, exist_ok=True)
-            want = sorted({p.still, *([] if args.stills else p.clock())})      # a machine's clock only runs forward
-            miss = [t for t in want if not (folder / f'{t:.4f}.png').exists()]
-            size = 130                          # long loops are drawn in parts, side by side
-            todo += [(p, theme, miss[i:i + size], folder, args) for i in range(0, len(miss), size)]
-            ready.append((p, theme, folder, args))
+            for q, light in [(p, theme)] + ([(alone, 'dark')] if alone else []):
+                folder = store(q, light, args.frames)
+                if folder in planned: continue
+                planned.add(folder)
+                if args.again: shutil.rmtree(folder, ignore_errors=True)
+                folder.mkdir(parents=True, exist_ok=True)
+                want = sorted({p.still, *moments})                  # a machine's clock only runs forward
+                miss = [t for t in want if not (folder / f'{t:.4f}.png').exists()]
+                size = 130                                          # long loops are drawn in parts, side by side
+                todo += [(q, light, miss[i:i + size], folder, args) for i in range(0, len(miss), size)]
+            ready.append((p, theme, store(p, theme, args.frames), alone and store(alone, 'dark', args.frames), args))
     with ProcessPoolExecutor(args.jobs) as pool:
         list(pool.map(draw, todo))
         for line in pool.map(encode, ready): print(line, flush=True)

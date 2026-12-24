@@ -34,6 +34,8 @@ const LOBE = 132 / 360;
 const SPREAD = 138 / 360;
 /** when the first letter starts to rise. (The rest of the time that nothing is lifted is the pause at the end.) */
 const START = 0.35;
+/** `only=drum` in the address draws the four sides of the drum and nothing else: render.py cuts them out of the whole picture with that */
+const ALONE = new URLSearchParams(location.search).get('only') === 'drum';
 
 // ------------------------------------------------------------------ what things are made of
 const FACE: Surf = DAY ? { c: 0x0b0c0d, r: 0.42, m: 0.81 } : { c: 0xeceef0, r: 0.36, m: 0.8, g: 3 };
@@ -52,7 +54,7 @@ async function build(k: Kit): Promise<Rig> {
   // (a little lower than on the site, so that it reaches the cams under the rail)
   lamp(k, DAY ? -0.44 : -0.36, 0.22, DAY ? 0.87 : 0.9);
   const [W, H] = [k.w + 80, k.h + 80];
-  film(k, { strength: DAY ? 0.8 : 1, right: 26, bottom: 14, left: 6, size: [W, H] });
+  if (!ALONE) film(k, { strength: DAY ? 0.8 : 1, right: 26, bottom: 14, left: 6, size: [W, H] });
   const s = k.still;
 
   // ------------------------------------------------------------------ sizes
@@ -79,6 +81,7 @@ async function build(k: Kit): Promise<Rig> {
   const lag = (i: number) => START / ROUND + LOBE / 2 + (i / (BEFORE[3] - 1)) * SPREAD;
 
   const moves: ((part: number) => void)[] = [];
+  let drum: Part;
 
   /** Some words of the name on one shaft. The middle of its letters and their baseline are seen at x, y. */
   function row(words: readonly number[], x: number, y: number, frame?: { xa: number; xb: number; out: number }) {
@@ -156,8 +159,8 @@ async function build(k: Kit): Promise<Rig> {
         });
       }
     });
-    /** the middle of the gap after a word */
-    const gap = (w: number) => (ends[BEFORE[w + 1]! - from - 1]![1] + ends[BEFORE[w + 1]! - from]![0]) / 2;
+    /** the middle of the gap after a letter */
+    const gap = (i: number) => (ends[i - from]![1] + ends[i - from + 1]![0]) / 2;
     return { ys, xa, xb, X, ends, post, gap };
   }
 
@@ -178,14 +181,14 @@ async function build(k: Kit): Promise<Rig> {
     const [a, b] = [Math.min(...at), Math.max(...at)];
     const x = (a + b) / 2;
     const [w, h] = [b - a - 39 * u, (small ? 31 : 38) * u];
-    const drum = k.part((d) => {
+    drum = k.part((d) => {
       LINES.forEach((line, i) => d.in({ rot: [(-i * TAU) / 4, 0, 0] }, (q) => {
         q.slab(w, h, 5 * u, PLATE, { at: [0, 0, h / 2 - 5 * u], r: 2.2 * u, bevel: 1.1 * u });
         for (const e of [-1, 1]) for (const f of [-1, 1]) q.screw(e * (w / 2 - 6 * u), f * (h / 2 - 6 * u), h / 2, 2.1 * u, M.steel);
         q.label(line, text, { at: [0, -text * 0.35, h / 2], ink: 'light', align: 'center', weight: 600, max: w - 25 * u });
       }));
       d.box(w - 3 * u, h - 6 * u, h - 6 * u, M.ink, { bevel: 0 });
-      d.cyl(4.6 * u, b - a + 12 * u, M.rod, { at: [-(b - a) / 2 - 6 * u, 0, 0], rot: LYING, segs: 18, back: true, bevel: 0.5 * u });
+      if (!ALONE) d.cyl(4.6 * u, b - a + 12 * u, M.rod, { at: [-(b - a) / 2 - 6 * u, 0, 0], rot: LYING, segs: 18, back: true, bevel: 0.5 * u });
     }, { at: [x, yd, Z.shaft] });
     // the two posts it turns in
     for (const d of [-1, 1]) {
@@ -239,10 +242,10 @@ async function build(k: Kit): Promise<Rig> {
   // ------------------------------------------------------------------ put together
   if (!small) {
     const r = row([0, 1, 2], -5, H / 2 - 88);
-    const [g1, g2] = [r.gap(0), r.gap(1)];
-    r.post(g1 - 9 * u);
-    r.post(g2 + 9 * u);
-    drive(r.ys, [g1 + 5 * u, g2 - 5 * u], 21 * u);
+    // the posts stand between the words, the gears after the v and the second o
+    r.post(r.gap(4));
+    r.post(r.gap(9));
+    drive(r.ys, [r.gap(2), r.gap(11)], 29 * u);
   } else {
     const x = 7;
     const mid = under(lens, x, 0, Z.shaft)[0];
@@ -261,6 +264,7 @@ async function build(k: Kit): Promise<Rig> {
       if (part === last) return false;
       last = part;
       for (const m of moves) m(part);
+      if (ALONE) for (const c of k.root.children) c.visible = c === drum;
       return true;
     },
   };
