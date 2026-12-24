@@ -1,0 +1,105 @@
+--- a/src/wall/shader.ts
++++ b/src/wall/shader.ts
+@@ -416,6 +416,9 @@
+     // (colored glass with no light behind it is dark)
+     base *= mix(.1, .55, min(vGlow, 1.));
+     rough = .25;
++  } else if (G == 10) {
++    // a name printed for the reader, not a part of the machine: no light and no shadow falls on it
++    OUT(base); return;
+   } else if (G == 11) {
+     vec2 q = vec2(atan(vL.y, vL.x + 1e-5) * length(vL.xy), vL.z);
+     vec2 k = sin(mat2(.7071, .7071, -.7071, .7071) * q * 2.2);
+@@ -718,11 +721,21 @@
+   vec3 seen = room(reflect(-V, vec3(0., 0., 1.)), .5);
+   float line = (noise(vec2(vP.x * 1.7, vP.y * .012)) - .5) * .8;
+   float light = smoothstep(.02, .4, col.g);
++#ifndef CLEAR
+   col *= 1. + (seen.g - .75 * uEnvI) * mix(.5, .16, light) + line * mix(.12, .05, light);
+   // a soft shoulder above the page's own white, so nothing clips
+   vec3 over = max(col - .86, 0.);
+   col = min(col, .86) + .14 * over / (over + .14);
+   frag = vec4(encode(col), 1.);
++#else
++  // The page belongs to somebody else: hand over only what the solids do to it, as a film that
++  // darkens or brightens whatever lies below. The thinnest film that gives this color.
++  vec3 T = encode(col), P = vC;
++  vec3 film = mix((T - P) / max(1. - P, vec3(1e-3)), 1. - T / max(P, vec3(1e-3)), lessThan(T, P));
++  float a = clamp(max(film.r, max(film.g, film.b)), 0., 1.);
++  a = a < .006 ? 0. : a;
++  frag = vec4(max(T - (1. - a) * P, 0.) * step(.0001, a), a);
++#endif
+ }
+ `;
+ export const WALL_CAP_FRAG = /* glsl */ `
+--- a/src/wall/stage.ts
++++ b/src/wall/stage.ts
+@@ -71,6 +71,8 @@
+ }
+ 
+ export class Stage {
++  /** the page below is not ours: draw only the solids and their shadows (see WALL_FRAG) */
++  static clear = false;
+   readonly gl: Gl;
+   readonly scene = new Group();
+   readonly labels: Labels;
+@@ -187,7 +189,7 @@
+     this.veil = g.program(S.QUAD_VERT, S.VEIL_FRAG, none);
+     this.soft = g.program(S.QUAD_VERT, S.SOFT_FRAG, taps([this.spec.page * 5, 1, 16, 5], 42, 2.4));
+     this.field = g.program(S.QUAD_VERT, S.FIELD_FRAG, taps([1, this.spec.page, 1, 1], 42));
+-    this.wallMat = g.program(S.WALL_VERT, S.WALL_FRAG, none);
++    this.wallMat = g.program(S.WALL_VERT, S.WALL_FRAG, Stage.clear ? { ...none, CLEAR: 1 } : none);
+     this.wallCap = g.program(S.WALL_VERT, S.WALL_CAP_FRAG, none);
+     this.room = new Room(g);
+     g.bind('uAtlas', this.labels.texture);
+--- a/src/wall/surf.ts
++++ b/src/wall/surf.ts
+@@ -31,6 +31,8 @@
+   fiber: 5,
+   /** a light source: color times roughness * 8 times the part's own `glow` */
+   lamp: 9,
++  /** a plain color that no light changes */
++  label: 10,
+   /** knurled grip */
+   knurl: 11,
+ } as const;
+--- a/bench/bench.ts
++++ b/bench/bench.ts
+@@ -33,13 +33,15 @@
+   const dpr = num('dpr', devicePixelRatio);
+   canvas.style.width = `${W}px`;
+   canvas.style.height = `${H}px`;
++  Stage.clear = q.get('clear') === '1';
++  if (Stage.clear) document.documentElement.style.background = document.body.style.background = 'transparent';
+   const stage = new Stage(canvas, (q.get('q') as Quality) ?? 'high', [W, H, dpr]);
+   const night = num('night', 1);
+   stage.setNight(night);
+   stage.setWall(W, [{ top: -600, bottom: H + 600, color: q.has('wall') ? parseInt(q.get('wall')!, 16) : night ? HUE.pageNight : HUE.page }]);
+ 
+-  const load = rigs[`../src/wall/rigs/${q.get('rig')}.ts`];
+-  if (!load) throw new Error('no such rig; there are ' + Object.keys(rigs).join(', '));
++  // (a file made after the server was started is not in the list)
++  const load = rigs[`../src/wall/rigs/${q.get('rig')}.ts`] ?? (() => import(/* @vite-ignore */ `/src/wall/rigs/${q.get('rig')}.ts`) as Promise<{ default: RigModule }>);
+   const mod = (await load()).default;
+   const small = q.get('small') === '1' && !!mod.small;
+   const [w0, h0] = small ? mod.small! : (mod.size ?? [num('width', W - 80), num('height', H - 80)]);
+@@ -59,7 +61,7 @@
+   kit.say = (text) => (said = text);
+   const line = document.createElement('p');
+   Object.assign(line.style, { position: 'absolute', left: '12px', bottom: '6px', margin: '0', maxWidth: `${W - 24}px`, font: '500 13px/1.35 "Instrument Sans"', color: night || q.get('wall')?.startsWith('2') ? '#d9dbde' : '#1c1d1f' });
+-  document.body.append(line);
++  if (!Stage.clear) document.body.append(line);
+   const t0 = performance.now();
+   const rig = await mod.build(kit);
+   kit.finish();
+--- a/bench/shoot.mjs
++++ b/bench/shoot.mjs
+@@ -56,7 +56,7 @@
+   for (const t of String(opt('t', '1')).split(',')) {
+     const t0 = Date.now();
+     const info = await page.evaluate((v) => window.bench.at(v), Number(t));
+-    await page.screenshot({ path: `${out}-t${t}.png` });
++    await page.screenshot({ path: `${out}-t${t}.png`, omitBackground: p.get('clear') === '1' });
+     console.log(`t=${t} calls=${info.calls} triangles=${info.triangles} labels=${info.labels.toFixed(2)} (${Date.now() - t0} ms)`);
+   }
+   await browser.close();
