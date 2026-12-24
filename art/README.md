@@ -8,7 +8,7 @@ The machines come from [pavanmogili.com](https://pavanmogili.com), where they ru
 | `frames.mjs` | Runs one machine in Chrome and saves the moments that are asked for |
 | `colors.py` | Moves steel, red and brass to GitHub's own grays, green and yellow, for each theme |
 | `rigs/` | The few machines made for this page: the name, the labs with their titles, and the keys |
-| `site.patch` | Leaves out the page behind a machine. On the PlanDesk machine it writes the two amounts on the plates and colors the right one |
+| `site.patch` | Leaves out the page behind a machine. On the PlanDesk machine it writes the two amounts on the plates, colors the right one, and at the end brings back the quoted line with the amount |
 
 ## Drawing them again
 
