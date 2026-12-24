@@ -198,7 +198,8 @@ def encode(job) -> str:
     k = int(np.argmin(np.abs(np.array(times) - p.still)))       # it starts with the moment of the still
     frames = frames[k:] + frames[:k]
     pages, long = rests(frames)
-    pages[0].save(f'{name}.avif', save_all=True, append_images=pages[1:], duration=[round(1000 * n / p.fps) for n in long], quality=p.quality, speed=args.speed, codec='aom', subsampling='4:4:4', max_threads=1)
+    pages[0].save(f'{name}.part', 'AVIF', save_all=True, append_images=pages[1:], duration=[round(1000 * n / p.fps) for n in long], quality=p.quality, speed=args.speed, codec='aom', subsampling='4:4:4', max_threads=1)
+    os.replace(f'{name}.part', f'{name}.avif')
     if p.turns:
         Path(f'{name}.svg').write_text(turning(times, frame, lambda t: Image.open(alone / f'{t:.4f}.png'), f'{name}.webp'))
         note += f'  Safari {os.path.getsize(f"{name}.svg") / 1024:5.0f} KB'
