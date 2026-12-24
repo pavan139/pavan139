@@ -145,7 +145,33 @@
  
    /** The question is turned over, and behind it is this one. */
    function load(i: number): void {
-@@ -716,7 +718,9 @@
+@@ -641,11 +643,24 @@
+         );
+       }
+     });
++    // the line with the amount comes back beside the answer, and is read once more
++    const amount = /\$[\d,]*\d/.exec(c.outcomes[0]!)?.[0];
++    const lines = c.cites.flatMap((q) => q.lines);
++    const back = amount ? lines.map((text) => text.includes(amount)).lastIndexOf(true) : -1;
++    const again = back >= 0 && back < lines.length - 1;
+     list.push(() => {
+       results(c.outcomes);
+       newest = MEANS[c.outcomes[0]!] ?? 'The recorded outcome is on the drum.';
+-      return HOLD;
++      if (!again) return HOLD;
++      show(lines[(line = back)]!);
++      return WAIT;
+     });
++    if (again)
++      list.push(() => {
++        off = true;
++        const room = pad(lines[back]!) * cell;
++        return headX.go(headX.x < mid ? right - room : left + room) + HOLD;
++      });
+     return list;
+   }
+ 
+@@ -716,7 +731,9 @@
        keys.at(c, colX(c), rowY[0] - near, keyZ).at(c + cols, colX(c), rowY[1] + near, keyZ);
      }
      keys.step(dt, all);

@@ -82,8 +82,8 @@ PICTURES = [
     key('key-email', 'Email', 108, '&red=1'),
     key('key-linkedin', 'LinkedIn', 128),
     key('key-site', 'pavanmogili.com', 190),
-    wide('plandesk-wide', 'plandesk', 32.5, (1.6, 9, 5 / 3), (9, 27, 6), (27, 35.9, 5 / 3), melt=.4),
-    machine('plandesk', 'plandesk', 38),                                 # for phones and tablets, which get stills
+    wide('plandesk-wide', 'plandesk', 35, (1 + 1 / 60, 9, 5 / 3), (9, 27, 6), (27, 39.1, 5 / 3)),
+    machine('plandesk', 'plandesk', 39),                                 # for phones and tablets, which get stills
     machine('count-lineages', 'lineages', 16.5, (1.5, 28.0)),
     machine('turtledove', 'turtledove', 14.5, (2.25, 26.75)),
     agent('capability-guard', 22, (8.0, 32.0)),
