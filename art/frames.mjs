@@ -1,7 +1,8 @@
 /**
  * Draws one machine of pavanmogili.com at given moments, as numbered PNG frames with transparency.
  *
- *   node frames.mjs <folder> "rig=plandesk&small=1&w=392&h=452&night=1&wall=0d1117" --dpr 2 --times 1,2.5
+ *   SITE=$PWD/site BENCH=http://127.0.0.1:5199/bench/ CHROME=/usr/bin/google-chrome \
+ *     node frames.mjs <folder> "rig=plandesk&small=1&w=392&h=452&night=1&wall=0d1117" --dpr 2 --times 1,2.5
  *
  * The clock runs in fixed steps, so the same moment always comes out the same. render.py calls this.
  */
@@ -34,7 +35,7 @@ for (const [i, t] of opt('times', '0').split(',').entries()) {
   const png = await page.evaluate(async ([t, first]) => {
     const b = window.bench;
     window.moved = first;
-    while (b.frame.t < t - 1e-6) b.step(1 / 60);
+    while (b.frame.t < t - 1e-3) b.step(1 / 60);    // (the moments are rounded to four places)
     if (!window.moved) return null;
     b.draw();
     const blob = await new Promise((done) => document.querySelector('canvas').toBlob(done, 'image/png'));

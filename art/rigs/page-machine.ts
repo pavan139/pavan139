@@ -7,8 +7,9 @@ const UP = Number(q.get('up') ?? 7);
 
 async function build(k: Kit): Promise<Rig> {
   const mod = ((await import(/* @vite-ignore */ `/src/wall/rigs/${q.get('of')}.ts`)) as { default: RigModule }).default;
-  const [w, h] = mod.small ?? mod.size!;
-  const inner = new Kit(k.stage, w, h, !!mod.small, k.scale, null);
+  const small = q.get('wide') === '1' ? undefined : mod.small;
+  const [w, h] = small ?? mod.size!;
+  const inner = new Kit(k.stage, w, h, !!small, k.scale, null);
   const rig = await mod.build(inner);
   inner.finish();
   inner.root.position.set(-LEFT, UP, 0);

@@ -9,7 +9,7 @@ const [LEFT, RIGHT, TOP, BOTTOM] = [2, 13, 5, 15];
 
 function build(k: Kit): Rig {
   const [w, h] = [k.w + 80 - LEFT - RIGHT, k.h + 80 - TOP - BOTTOM];
-  const at: [number, number] = [(LEFT - RIGHT) / 2, (BOTTOM - TOP) / 2];
+  const at: [number, number, number] = [(LEFT - RIGHT) / 2, (BOTTOM - TOP) / 2, 0];
   const red = q.get('red') === '1';
   const cap: Surf = red ? { ...M.red, c: DAY ? 0xc8290f : 0xb8260d, g: Grain.brushX } : DAY ? { ...M.white, m: 1, g: Grain.brushX } : { ...M.black, c: 0x2c2d30 };
   k.still.slab(w, h, 11, cap, { r: 7, bevel: 1.8, dish: 1.1, at });

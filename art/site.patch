@@ -125,15 +125,37 @@
    await browser.close();
 --- a/src/wall/rigs/plandesk.ts
 +++ b/src/wall/rigs/plandesk.ts
-@@ -443,7 +443,7 @@
+@@ -443,8 +443,8 @@
    const outZ = 6 + drumH * 0.71 + 1.5;
    const outs = [0, 1].map((i) =>
      small
 -      ? { x: 47, y: outTop - 18 - i * 29, w: 236, d: 1, label: ['PlanDesk', 'Closed book'][i]!, lx: -half + 7, ly: outTop - 22 - i * 29 }
+-      : { x: (i ? 1 : -1) * 170, y: outTop - 43, w: 292, d: i ? 1 : -1, label: ['PlanDesk, with the publications', 'Closed book, without them'][i]!, lx: i ? 24 : -316, ly: outTop - 20 },
 +      ? { x: 47, y: outTop - 18 - i * 29, w: 236, d: 1, label: ['PlanDesk', 'Model alone'][i]!, lx: -half + 7, ly: outTop - 22 - i * 29 }
-       : { x: (i ? 1 : -1) * 170, y: outTop - 43, w: 292, d: i ? 1 : -1, label: ['PlanDesk, with the publications', 'Closed book, without them'][i]!, lx: i ? 24 : -316, ly: outTop - 20 },
++      : { x: (i ? 1 : -1) * 170, y: outTop - 43, w: 292, d: i ? 1 : -1, label: ['PlanDesk, with the publications', 'Model alone, without them'][i]!, lx: i ? 24 : -316, ly: outTop - 20 },
    );
    for (const o of outs) {
+     s.label(o.label, small ? 12 : 12.5, { at: [o.lx, o.ly, 6], ink: 'light', weight: 600, max: small ? 66 : 290 });
+@@ -547,6 +547,8 @@
+     off = false;
+   }
+   const results = (text: string[]) => text.forEach((t, i) => drums.show(i, t));
++  /** how far the plate of the right answer has changed its color, which it does while it rolls over */
++  let found = 0;
+ 
+   /** The question is turned over, and behind it is this one. */
+   function load(i: number): void {
+@@ -716,7 +718,9 @@
+       keys.at(c, colX(c), rowY[0] - near, keyZ).at(c + cols, colX(c), rowY[1] + near, keyZ);
+     }
+     keys.step(dt, all);
+-    drums.step(dt, all);
++    const right = drums.text(0).endsWith('quote found') ? 1 : 0;
++    found = all ? right : Math.max(found - dt / 0.6, Math.min(found + dt / 0.6, right));
++    drums.paint(0, HUE.red, found).step(dt, all);
+   }
+ 
+   /** The end of a case at once: the page is up, and its longest line has been read. */
 --- a/src/page/plandesk-replay.json
 +++ b/src/page/plandesk-replay.json
 @@ -6,7 +6,7 @@

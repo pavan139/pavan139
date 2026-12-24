@@ -64,6 +64,10 @@ def agent(name, still, *loop, **kw):
     return Picture(name, f'page-tile&of={name}&size=21&up=13', (412, 298), 564, still, list(loop), **kw)
 
 
+def wide(name, rig, still, *loop, **kw):
+    return Picture(name, f'page-machine&of={rig}&wide=1&left=5&up=5', (824, 604), 1692, still, list(loop), fade=17, **kw)
+
+
 def machine(name, rig, still, *loop, **kw):
     return Picture(name, f'page-machine&of={rig}', (406, 456), 778, still, list(loop), **kw)
 
@@ -78,7 +82,8 @@ PICTURES = [
     key('key-email', 'Email', 108, '&red=1'),
     key('key-linkedin', 'LinkedIn', 128),
     key('key-site', 'pavanmogili.com', 190),
-    machine('plandesk', 'plandesk', 38, (1.6, 11), (11, 33, 6), (33, 41.9), melt=.4),
+    wide('plandesk-wide', 'plandesk', 32.5, (1.6, 9, 5 / 3), (9, 27, 6), (27, 35.9, 5 / 3), melt=.4),
+    machine('plandesk', 'plandesk', 38),                                 # for phones and tablets, which get stills
     machine('count-lineages', 'lineages', 16.5, (1.5, 28.0)),
     machine('turtledove', 'turtledove', 14.5, (2.25, 26.75)),
     agent('capability-guard', 22, (8.0, 32.0)),
@@ -121,18 +126,24 @@ def shrink(path: Path, width: int, px: int | None) -> Image.Image:
 
 def store(p: Picture, theme: str, frames: str) -> Path:
     """The folder of a picture's frames. Another machine, window or size gets another one."""
-    return Path(frames) / f'{p.name}-{theme}-{hashlib.sha1(json.dumps([p.rig, p.size, p.width, OVER]).encode()).hexdigest()[:8]}'
+    key = json.dumps([p.rig, p.size, p.width, OVER])
+    return Path(frames) / f'{p.name}-{theme}-{hashlib.sha1(key.encode()).hexdigest()[:8]}'
 
 
 def draw(job) -> None:
     """Draws one part of a picture's frames and keeps them in frames/, at their final size."""
     p, theme, times, folder, args = job
     w, h = p.size
+    query = f'rig={p.rig}&w={w}&h={h}&{THEMES[theme]}&q=high'
     with tempfile.TemporaryDirectory(dir=args.tmp) as d:
-        env = {**os.environ, 'SITE': args.site, 'BENCH': args.bench, 'CHROME': args.chrome}
-        subprocess.run(['nice', '-n', str(args.nice), 'node', str(HERE / 'frames.mjs'), d, f'rig={p.rig}&w={w}&h={h}&{THEMES[theme]}&q=high', '--dpr', str(OVER * p.width / w), '--times', ','.join(map(str, times))], check=True, env=env)
+        subprocess.run(
+            ['nice', '-n', str(args.nice), 'node', str(HERE / 'frames.mjs'), d, query,
+             '--dpr', str(OVER * p.width / w), '--times', ','.join(map(str, times))],
+            env={**os.environ, 'SITE': args.site, 'BENCH': args.bench, 'CHROME': args.chrome}, check=True)
         for i, t in enumerate(times):
-            shrink(Path(d) / f'{i:04d}.png', p.width, p.fade).save(folder / f'{t:.4f}.png', compress_level=1)
+            part = folder / f'{t:.4f}-{os.getpid()}.part'       # it gets its name once it is whole
+            shrink(Path(d) / f'{i:04d}.png', p.width, p.fade).save(part, 'PNG', compress_level=1)
+            part.replace(folder / f'{t:.4f}.png')
 
 
 def turning(times: list[float], frame, shape, still: str) -> str:
@@ -203,42 +214,62 @@ def encode(job) -> str:
     k = int(np.argmin(np.abs(np.array(times) - p.still)))       # it starts with the moment of the still
     frames = frames[k:] + frames[:k]
     pages, long = rests(frames)
-    pages[0].save(f'{name}.part', 'AVIF', save_all=True, append_images=pages[1:], duration=[round(1000 * n / p.fps) for n in long], quality=p.quality, speed=args.speed, codec='aom', subsampling='4:4:4', max_threads=1)
+    pages[0].save(
+        f'{name}.part', 'AVIF', save_all=True, append_images=pages[1:], duration=[round(1000 * n / p.fps) for n in long],
+        quality=p.quality, speed=args.speed, codec='aom', subsampling='4:4:4', max_threads=1)
     os.replace(f'{name}.part', f'{name}.avif')
     if p.turns:
         Path(f'{name}.svg').write_text(turning(times, frame, lambda t: Image.open(alone / f'{t:.4f}.png'), f'{name}.webp'))
         note += f'  Safari {os.path.getsize(f"{name}.svg") / 1024:5.0f} KB'
-    return note + f'  moving {os.path.getsize(f"{name}.avif") / 1024:5.0f} KB, {len(frames) / p.fps:4.1f} s, {len(pages)} of {len(frames)} frames  ({time.time() - t0:.0f} s)'
+    note += f'  moving {os.path.getsize(f"{name}.avif") / 1024:5.0f} KB, {len(frames) / p.fps:4.1f} s'
+    return note + f', {len(pages)} of {len(frames)} frames  ({time.time() - t0:.0f} s)'
 
 
-if __name__ == '__main__':
+def arguments() -> argparse.Namespace:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('names', nargs='*', help='pictures to make (all of them if none is named)')
     a.add_argument('--stills', action='store_true', help='stills only')
-    a.add_argument('--again', action='store_true', help='draw frames that are there already once more')
-    a.add_argument('--jobs', type=int, default=3); a.add_argument('--nice', type=int, default=0); a.add_argument('--speed', type=int, default=4, help='of the encoder: 0 is slow and small, 10 is fast')
-    a.add_argument('--themes', default='dark,light'); a.add_argument('--out', default=str(HERE / 'pictures')); a.add_argument('--frames', default=str(HERE / 'frames')); a.add_argument('--tmp')
-    a.add_argument('--site', default=os.environ.get('SITE', str(HERE / 'site'))); a.add_argument('--bench', default='http://127.0.0.1:5199/bench/'); a.add_argument('--chrome', default=os.environ.get('CHROME', '/usr/bin/google-chrome'))
+    a.add_argument('--again', action='store_true', help='draw all frames anew, after a change to a machine')
+    a.add_argument('--themes', default='dark,light')
+    a.add_argument('--jobs', type=int, default=3, help='how many run side by side')
+    a.add_argument('--nice', type=int, default=0, help='up to 19, to let other programs go first')
+    a.add_argument('--speed', type=int, default=4, help='of the encoder: 0 is slow and small, 10 is fast')
+    a.add_argument('--out', default=str(HERE / 'pictures'), help='where the pictures go')
+    a.add_argument('--frames', default=str(HERE / 'frames'), help='where the frames are kept')
+    a.add_argument('--tmp', help='where Chrome puts its large frames for a moment')
+    a.add_argument('--site', default=os.environ.get('SITE', str(HERE / 'site')), help='the site, set up as in README.md')
+    a.add_argument('--bench', default='http://127.0.0.1:5199/bench/', help='its rig bench on the running server')
+    a.add_argument('--chrome', default=os.environ.get('CHROME', '/usr/bin/google-chrome'))
     args = a.parse_args()
+    args.site = str(Path(args.site).resolve())
+    unknown = set(args.names) - {p.name for p in PICTURES}
+    if unknown: a.error(f'no such picture: {", ".join(sorted(unknown))}')
+    return args
+
+
+if __name__ == '__main__':
+    args = arguments()
     Path(args.out).mkdir(parents=True, exist_ok=True)
-    todo, ready, planned = [], [], set()
+    todo, ready = [], []
+
+    def plan(p: Picture, theme: str, moments: list[float]) -> Path:
+        """Puts the frames that are missing on the list. Returns the folder they go to."""
+        folder = store(p, theme, args.frames)
+        if args.again: shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        want = sorted({p.still, *moments})              # a machine's clock only runs forward
+        miss = [t for t in want if not (folder / f'{t:.4f}.png').exists()]
+        size = 130                                      # long loops are drawn in parts, side by side
+        todo.extend((p, theme, miss[i:i + size], folder, args) for i in range(0, len(miss), size))
+        return folder
+
     for p in PICTURES:
         if args.names and p.name not in args.names: continue
         moments = [] if args.stills else p.clock()
-        # (the part that moves in Safari has the same outline in both themes)
-        alone = replace(p, name=f'{p.name}-part', rig=f'{p.rig}&{p.turns}') if p.turns and moments else None
-        for theme in args.themes.split(','):
-            for q, light in [(p, theme)] + ([(alone, 'dark')] if alone else []):
-                folder = store(q, light, args.frames)
-                if folder in planned: continue
-                planned.add(folder)
-                if args.again: shutil.rmtree(folder, ignore_errors=True)
-                folder.mkdir(parents=True, exist_ok=True)
-                want = sorted({p.still, *moments})                  # a machine's clock only runs forward
-                miss = [t for t in want if not (folder / f'{t:.4f}.png').exists()]
-                size = 130                                          # long loops are drawn in parts, side by side
-                todo += [(q, light, miss[i:i + size], folder, args) for i in range(0, len(miss), size)]
-            ready.append((p, theme, store(p, theme, args.frames), alone and store(alone, 'dark', args.frames), args))
+        alone = None
+        if p.turns and moments:                         # the part that moves in Safari has one outline for both themes
+            alone = plan(replace(p, name=f'{p.name}-part', rig=f'{p.rig}&{p.turns}'), 'dark', moments)
+        ready += [(p, theme, plan(p, theme, moments), alone, args) for theme in args.themes.split(',')]
     with ProcessPoolExecutor(args.jobs) as pool:
         list(pool.map(draw, todo))
         for line in pool.map(encode, ready): print(line, flush=True)
