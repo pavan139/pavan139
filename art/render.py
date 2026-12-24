@@ -189,9 +189,12 @@ def turning(times: list[float], frame, shape, still: str) -> str:
 
 
 def rests(frames: list[np.ndarray]) -> tuple[list[Image.Image], list[int]]:
-    """The frames that differ from the one before, and for how many frames each one stands."""
+    """The frames that differ from the one before, and for how many frames each one stands. It empties the list on the
+    way, because two copies of a wide picture's frames would take 4 GB."""
     pages, long, last = [], [], None
-    for f in frames:
+    frames.reverse()
+    while frames:
+        f = frames.pop()
         if pages and (np.maximum(f, last) - np.minimum(f, last)).max() < 5: long[-1] += 1; continue
         pages.append(Image.fromarray(f, 'RGBa').convert('RGBA')); long.append(1); last = f
     return pages, long
@@ -221,8 +224,8 @@ def encode(job) -> str:
     if p.turns:
         Path(f'{name}.svg').write_text(turning(times, frame, lambda t: Image.open(alone / f'{t:.4f}.png'), f'{name}.webp'))
         note += f'  Safari {os.path.getsize(f"{name}.svg") / 1024:5.0f} KB'
-    note += f'  moving {os.path.getsize(f"{name}.avif") / 1024:5.0f} KB, {len(frames) / p.fps:4.1f} s'
-    return note + f', {len(pages)} of {len(frames)} frames  ({time.time() - t0:.0f} s)'
+    note += f'  moving {os.path.getsize(f"{name}.avif") / 1024:5.0f} KB, {sum(long) / p.fps:4.1f} s'
+    return note + f', {len(pages)} of {sum(long)} frames  ({time.time() - t0:.0f} s)'
 
 
 def arguments() -> argparse.Namespace:
